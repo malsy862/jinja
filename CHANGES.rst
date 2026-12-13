@@ -13,6 +13,10 @@ Unreleased
 -   Use modern packaging metadata with ``pyproject.toml`` instead of ``setup.cfg``.
     :pr:`1793`
 -   Use ``flit_core`` instead of ``setuptools`` as build backend.
+-   The immutable sandboxed environment does not allow mutating methods
+    that were missing from its known-mutable check, such as
+    ``set.intersection_update``, ``deque.appendleft`` and ``popleft``,
+    ``OrderedDict.move_to_end``, and ``Counter.subtract``.
 
 
 Version 3.1.6
