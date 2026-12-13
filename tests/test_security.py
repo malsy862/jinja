@@ -1,3 +1,8 @@
+from array import array
+from collections import Counter
+from collections import deque
+from collections import OrderedDict
+
 import pytest
 from markupsafe import escape
 
@@ -7,6 +12,7 @@ from jinja2.exceptions import TemplateRuntimeError
 from jinja2.exceptions import TemplateSyntaxError
 from jinja2.nodes import EvalContext
 from jinja2.sandbox import ImmutableSandboxedEnvironment
+from jinja2.sandbox import modifies_known_mutable
 from jinja2.sandbox import SandboxedEnvironment
 from jinja2.sandbox import unsafe
 
@@ -61,6 +67,44 @@ class TestSandbox:
         pytest.raises(SecurityError, env.from_string("{{ [].clear() }}").render)
         pytest.raises(SecurityError, env.from_string("{{ [1].pop() }}").render)
         pytest.raises(SecurityError, env.from_string("{{ {1:2}.clear() }}").render)
+
+    @pytest.mark.parametrize(
+        ("value", "expr"),
+        [
+            ({1, 2}, "x.intersection_update([1])"),
+            (deque([1, 2]), "x.appendleft(0)"),
+            (deque([1, 2]), "x.extendleft([0])"),
+            (deque([1, 2]), "x.popleft()"),
+            (deque([1, 2]), "x.rotate(1)"),
+            (OrderedDict(a=1, b=2), "x.move_to_end('a')"),
+            (Counter(a=2), "x.subtract(a=1)"),
+            (array("i", [1]), "x.byteswap()"),
+            (array("i", [1]), "x.fromlist([2])"),
+        ],
+    )
+    def test_immutable_environment_known_mutable_methods(self, value, expr):
+        env = ImmutableSandboxedEnvironment()
+        with pytest.raises(SecurityError):
+            env.from_string("{{ " + expr + " }}").render(x=value)
+
+    @pytest.mark.parametrize(
+        "attr", ["byteswap", "frombytes", "fromfile", "fromlist", "tofile"]
+    )
+    def test_array_mutating_methods_are_known_mutable(self, attr):
+        assert modifies_known_mutable(array("i", [1]), attr)
+
+    @pytest.mark.parametrize(
+        ("value", "attr"),
+        [
+            ({1, 2}, "union"),
+            (deque([1, 2]), "count"),
+            (OrderedDict(a=1), "keys"),
+            (Counter(a=1), "most_common"),
+            (array("i", [1]), "tolist"),
+        ],
+    )
+    def test_read_only_methods_are_not_known_mutable(self, value, attr):
+        assert not modifies_known_mutable(value, attr)
 
     def test_restricted(self, env):
         env = SandboxedEnvironment()
