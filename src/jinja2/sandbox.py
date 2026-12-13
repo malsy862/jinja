@@ -6,8 +6,11 @@ import operator
 import types
 import typing as t
 from _string import formatter_field_name_split  # type: ignore
+from array import array
 from collections import abc
+from collections import Counter
 from collections import deque
+from collections import OrderedDict
 from functools import update_wrapper
 from string import Formatter
 
@@ -48,6 +51,7 @@ _mutable_spec: tuple[tuple[type[t.Any], frozenset[str]], ...] = (
                 "clear",
                 "difference_update",
                 "discard",
+                "intersection_update",
                 "pop",
                 "remove",
                 "symmetric_difference_update",
@@ -79,6 +83,17 @@ _mutable_spec: tuple[tuple[type[t.Any], frozenset[str]], ...] = (
                 "remove",
                 "rotate",
             ]
+        ),
+    ),
+    # Mutating methods on concrete stdlib types that are not part of the
+    # ABC interface above. These are checked in addition to, not instead
+    # of, the ABC entry the type also matches.
+    (OrderedDict, frozenset(["move_to_end"])),
+    (Counter, frozenset(["subtract"])),
+    (
+        array,
+        frozenset(
+            ["byteswap", "frombytes", "fromfile", "fromlist", "fromunicode", "tofile"]
         ),
     ),
 )
@@ -168,10 +183,13 @@ def modifies_known_mutable(obj: t.Any, attr: str) -> bool:
     >>> modifies_known_mutable("foo", "upper")
     False
     """
-    for typespec, unsafe in _mutable_spec:
-        if isinstance(obj, typespec):
-            return attr in unsafe
-    return False
+    # A type can match more than one entry. For example, deque is a
+    # MutableSequence, and OrderedDict and Counter are MutableMappings.
+    # Check every matching entry, otherwise the first ABC match would
+    # shadow the concrete type's own mutating methods.
+    return any(
+        attr in unsafe for typespec, unsafe in _mutable_spec if isinstance(obj, typespec)
+    )
 
 
 class SandboxedEnvironment(Environment):
